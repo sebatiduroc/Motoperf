@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Compteur moto</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #050505; display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; padding: 24px 16px; font-family: monospace; }
+    .wrap { background: #0d0d0d; border-radius: 16px; padding: 20px; border: 1px solid #1a1a1a; width: 100%; max-width: 420px; }
+
+    /* GPS status bar */
+    .gps-bar { display: flex; align-items: center; margin-bottom: 16px; padding: 8px 12px; background: #111; border-radius: 8px; border: 1px solid #1e1e1e; gap: 8px; }
+    .gps-dot { width: 8px; height: 8px; border-radius: 50%; background: #333; flex-shrink: 0; }
+    .gps-dot.searching { background: #ffaa00; animation: blink 1s infinite; }
+    .gps-dot.good { background: #00ff88; }
+    .gps-dot.lost { background: #ff3333; animation: blink 0.5s infinite; }
+    .gps-label { font-size: 11px; color: #555; letter-spacing: 1px; flex: 1; }
+    .gps-detail { font-size: 11px; color: #444; }
+
+    /* Vitesse principale */
+    .speed-display { text-align: center; padding: 20px 0 14px; border-bottom: 1px solid #1a1a1a; margin-bottom: 16px; }
+    .speed-num { font-size: 96px; font-weight: 500; line-height: 1; letter-spacing: -4px; color: #fff; transition: color 0.3s, opacity 0.3s; }
+    .speed-num.gps-lost { opacity: 0.35; }
+    .speed-unit { font-size: 18px; color: #555; letter-spacing: 3px; margin-top: 4px; }
+    .accel-row { display: flex; justify-content: center; align-items: baseline; gap: 8px; margin-top: 10px; }
+    .accel-val { font-size: 28px; font-weight: 500; }
+    .accel-unit { font-size: 13px; color: #555; }
+    .bar-outer { background: #0a0a0a; border-radius: 4px; height: 4px; margin: 10px auto 0; overflow: hidden; width: 80%; }
+    .bar-fill { height: 100%; border-radius: 4px; transition: width 0.4s, background 0.4s; }
+
+    /* Cards */
+    .sep { border-top: 1px solid #1a1a1a; margin: 12px 0; }
+    .section-title { font-size: 10px; color: #333; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 8px; }
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .stat-card { background: #111; border: 1px solid #1e1e1e; border-radius: 10px; padding: 12px 14px; }
+    .stat-label { font-size: 11px; color: #555; letter-spacing: 2px; text-transform: uppercase; margin-bottom: 4px; }
+    .stat-val { font-size: 22px; font-weight: 500; }
+    .stat-sub { font-size: 11px; color: #444; margin-top: 2px; }
+    .sprint-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .sprint-card { background: #111; border: 1px solid #1e1e1e; border-radius: 10px; padding: 12px 14px; }
+    .sprint-label { font-size: 10px; color: #555; letter-spacing: 1.5px; text-transform: uppercase; margin-bottom: 2px; }
+    .sprint-range { font-size: 12px; color: #333; margin-bottom: 6px; }
+    .sprint-time { font-size: 26px; font-weight: 500; }
+    .sprint-status { font-size: 10px; margin-top: 2px; color: #444; }
+
+    /* Boutons */
+    .controls { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+    .btn { padding: 8px 20px; border-radius: 8px; border: 1px solid #2a2a2a; background: #151515; color: #888; font-size: 13px; cursor: pointer; font-family: inherit; transition: all 0.15s; }
+    .btn:hover { background: #1e1e1e; color: #bbb; border-color: #333; }
+    .btn.danger { background: #1a0a0a; border-color: #441111; color: #ff5555; }
+    .btn.danger:hover { border-color: #661111; color: #ff3333; }
+    .btn.lock { background: #0a0a1a; border-color: #112244; color: #4488cc; }
+    .btn.lock:hover { border-color: #224488; color: #66aaff; }
+    .btn.lock.engaged { background: #0a1a0a; border-color: #114422; color: #44cc88; }
+
+    /* Écran d'accueil */
+    #screen-init { text-align: center; padding: 30px 0; }
+    .big-btn { display: inline-block; padding: 16px 40px; border-radius: 12px; border: 1px solid #00aa55; background: #0a1a0a; color: #00ff88; font-size: 16px; cursor: pointer; font-family: inherit; letter-spacing: 2px; }
+    .big-btn:hover { background: #0f2a0f; }
+    #screen-init p { font-size: 11px; color: #333; margin-top: 16px; line-height: 1.8; letter-spacing: 0.5px; }
+    #screen-main { display: none; }
+
+    /* Pocket lock */
+    #lock-overlay { display: none; position: fixed; inset: 0; z-index: 999; background: #000; flex-direction: column; align-items: center; justify-content: center; touch-action: none; user-select: none; }
+    #lock-overlay.visible { display: flex; }
+    #lock-ring { width: 120px; height: 120px; display: flex; align-items: center; justify-content: center; position: relative; }
+    #lock-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+    #lock-ring circle.track { fill: none; stroke: #1a1a1a; stroke-width: 3; }
+    #lock-ring circle.progress { fill: none; stroke: #00ff88; stroke-width: 3; stroke-dasharray: 345; stroke-dashoffset: 345; transition: stroke-dashoffset 0.05s linear; }
+    #lock-icon { font-size: 36px; color: #333; z-index: 1; }
+    #lock-hint { margin-top: 28px; font-size: 12px; color: #333; letter-spacing: 2px; text-transform: uppercase; }
+    #lock-stats { position: absolute; bottom: 40px; display: flex; gap: 40px; }
+    .lock-stat { text-align: center; }
+    .lock-stat-val { font-size: 28px; font-weight: 500; color: #fff; }
+    .lock-stat-lbl { font-size: 10px; color: #333; letter-spacing: 2px; text-transform: uppercase; margin-top: 2px; }
+
+    .recording-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #ff3333; margin-right: 6px; animation: blink 1s infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+  </style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Écran d'accueil -->
+  <div id="screen-init">
+    <div style="font-size:11px;color:#333;letter-spacing:2px;text-transform:uppercase;margin-bottom:24px;">Compteur moto GPS</div>
+    <button class="big-btn" onclick="startGPS()">&#9654; Démarrer</button>
+    <p>L'application va demander l'accès au GPS.<br>Requiert HTTPS sur iOS Safari.</p>
+  </div>
+
+  <!-- Interface principale -->
+  <div id="screen-main">
+
+    <!-- Barre GPS -->
+    <div class="gps-bar">
+      <div class="gps-dot searching" id="gps-dot"></div>
+      <div class="gps-label" id="gps-label">Recherche GPS…</div>
+      <div class="gps-detail" id="gps-detail"></div>
+    </div>
+
+    <!-- Vitesse -->
+    <div class="speed-display">
+      <div class="speed-num" id="spd">000</div>
+      <div class="speed-unit">KM / H</div>
+      <div class="accel-row">
+        <span class="accel-val" id="acc" style="color:#ffaa00;">0.00</span>
+        <span class="accel-unit">m/s²</span>
+      </div>
+      <div class="bar-outer">
+        <div class="bar-fill" id="speed-bar" style="width:0%;background:#00ff88;"></div>
+      </div>
+    </div>
+
+    <!-- Records -->
+    <div class="sep"></div>
+    <div class="section-title">Records</div>
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Vmax atteinte</div>
+        <div class="stat-val" id="vmax" style="color:#00ff88;">0</div>
+        <div class="stat-sub">km/h</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Accél. max</div>
+        <div class="stat-val" id="amax" style="color:#ffaa00;">0.00</div>
+        <div class="stat-sub">m/s²</div>
+      </div>
+    </div>
+
+    <!-- Chronos -->
+    <div class="section-title">Chronos</div>
+    <div class="sprint-grid">
+      <div class="sprint-card">
+        <div class="sprint-label">Meilleur</div>
+        <div class="sprint-range" style="color:#00cc66;">0 → 100 km/h</div>
+        <div class="sprint-time" id="t0100" style="color:#00ff88;">--.-</div>
+        <div class="sprint-status" id="s0100">En attente</div>
+        <div class="bar-outer" style="margin-top:6px;"><div class="bar-fill" id="b0100" style="width:0%;background:#00ff88;"></div></div>
+      </div>
+      <div class="sprint-card">
+        <div class="sprint-label">Meilleur</div>
+        <div class="sprint-range" style="color:#cc8800;">80 → 120 km/h</div>
+        <div class="sprint-time" id="t80120" style="color:#ffaa00;">--.-</div>
+        <div class="sprint-status" id="s80120">En attente</div>
+        <div class="bar-outer" style="margin-top:6px;"><div class="bar-fill" id="b80120" style="width:0%;background:#ffaa00;"></div></div>
+      </div>
+    </div>
+
+    <!-- Contrôles -->
+    <div class="controls">
+      <button class="btn danger" onclick="resetAll()">&#8635; Reset</button>
+      <button class="btn lock" id="btn-lock" onclick="engagePocketLock()">&#128274; Mode poche</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- Pocket lock overlay -->
+<div id="lock-overlay">
+  <div id="lock-ring">
+    <svg viewBox="0 0 120 120">
+      <circle class="track" cx="60" cy="60" r="55"/>
+      <circle class="progress" id="lock-progress" cx="60" cy="60" r="55"/>
+    </svg>
+    <div id="lock-icon">&#128274;</div>
+  </div>
+  <div id="lock-hint">Maintenir 2s pour déverrouiller</div>
+  <div id="lock-stats">
+    <div class="lock-stat"><div class="lock-stat-val" id="lock-vmax">0</div><div class="lock-stat-lbl">km/h max</div></div>
+    <div class="lock-stat"><div class="lock-stat-val" id="lock-t0100">--</div><div class="lock-stat-lbl">0-100s</div></div>
+    <div class="lock-stat"><div class="lock-stat-val" id="lock-t80120">--</div><div class="lock-stat-lbl">80-120s</div></div>
+  </div>
+</div>
+
+<script>
+  // ── État ──
+  let gpsWatchId = null;
+  let gpsLostTimer = null;
+
+  // Mesures
+  let speed = 0;           // km/h courant
+  let accel = 0;           // m/s² courant
+  let prevSpeedMs = null;  // m/s GPS précédent
+  let prevGpsTime = null;  // performance.now() du GPS précédent
+  let maxSpeed = 0;
+  let maxAccel = 0;
+
+  // Chronos
+  let best0100 = null, best80120 = null;
+  let sprint0100Active = false, sprint0100StartTime = null;
+  let sprint80120Active = false, sprint80120StartTime = null;
+
+  // ── Interpolation linéaire ──
+  // Retourne l'instant (ms) où la vitesse (km/h) a franchi 'threshold'
+  // entre le point (v0, t0) et le point (v1, t1)
+  function interpolateTime(v0, v1, threshold, t0, t1) {
+    const ratio = (threshold - v0) / (v1 - v0);
+    return t0 + ratio * (t1 - t0);
+  }
+
+  // ── Démarrage ──
+  function startGPS() {
+    if (!navigator.geolocation) {
+      alert("Géolocalisation non supportée par ce navigateur.");
+      return;
+    }
+    document.getElementById('screen-init').style.display = 'none';
+    document.getElementById('screen-main').style.display = 'block';
+    requestWakeLock();
+
+    gpsWatchId = navigator.geolocation.watchPosition(
+      onGpsSuccess,
+      onGpsError,
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 }
+    );
+  }
+
+  // ── Callback GPS ──
+  function onGpsSuccess(pos) {
+    const rawSpeedMs = pos.coords.speed;   // m/s — peut être null sur certains appareils
+    const accuracy   = pos.coords.accuracy; // mètres
+    const now = performance.now();
+
+    // Signal reçu : annuler le timer de perte
+    clearTimeout(gpsLostTimer);
+    setGpsStatus('good', accuracy);
+    scheduleGpsLostCheck();
+
+    // Si la vitesse GPS n'est pas disponible, on garde la dernière valeur connue
+    if (rawSpeedMs === null || rawSpeedMs === undefined || rawSpeedMs < 0) return;
+
+    const curSpeedKmh = rawSpeedMs * 3.6;
+    const prevKmh = speed; // vitesse avant ce tick, pour les chronos
+
+    // ── Accélération : différence de vitesse / différence de temps ──
+    if (prevSpeedMs !== null && prevGpsTime !== null) {
+      const dt = (now - prevGpsTime) / 1000;
+      // On ignore les dt trop grands (reprise après coupure signal > 3s)
+      if (dt > 0.05 && dt < 3.5) {
+        accel = (rawSpeedMs - prevSpeedMs) / dt;
+        if (Math.abs(accel) > maxAccel) maxAccel = Math.abs(accel);
+      }
+    }
+
+    // ── Mise à jour vitesse ──
+    speed = curSpeedKmh;
+    if (speed > maxSpeed) maxSpeed = speed;
+
+    // ── Chronos ──
+    // t0 = instant estimé du tick précédent, t1 = maintenant
+    const t0 = prevGpsTime !== null ? prevGpsTime : now;
+    processChronos(prevKmh, speed, t0, now);
+
+    prevSpeedMs  = rawSpeedMs;
+    prevGpsTime  = now;
+
+    updateUI();
+  }
+
+  function processChronos(v0, v1, t0, t1) {
+    // 0-100 — départ interpolé au passage de 1 km/h
+    if (!sprint0100Active && v0 < 1 && v1 >= 1) {
+      sprint0100Active   = true;
+      sprint0100StartTime = interpolateTime(v0, v1, 1, t0, t1);
+    }
+    // 0-100 — arrivée interpolée à 100 km/h
+    if (sprint0100Active && v0 < 100 && v1 >= 100) {
+      const tArr  = interpolateTime(v0, v1, 100, t0, t1);
+      const elapsed = (tArr - sprint0100StartTime) / 1000;
+      if (!best0100 || elapsed < best0100) best0100 = elapsed;
+      sprint0100Active = false;
+      flash('s0100', 'Nouveau chrono !', 'Meilleur temps');
+    }
+    // Annulation si on repasse sous 1 km/h avant 100
+    if (sprint0100Active && v1 < 1) {
+      sprint0100Active = false; sprint0100StartTime = null;
+    }
+
+    // 80-120 — départ interpolé à 80 km/h (seulement en accélération)
+    if (!sprint80120Active && v0 < 80 && v1 >= 80 && accel > 0) {
+      sprint80120Active    = true;
+      sprint80120StartTime = interpolateTime(v0, v1, 80, t0, t1);
+    }
+    // 80-120 — arrivée interpolée à 120 km/h
+    if (sprint80120Active && v0 < 120 && v1 >= 120) {
+      const tArr  = interpolateTime(v0, v1, 120, t0, t1);
+      const elapsed = (tArr - sprint80120StartTime) / 1000;
+      if (!best80120 || elapsed < best80120) best80120 = elapsed;
+      sprint80120Active = false;
+      flash('s80120', 'Nouveau chrono !', 'Meilleur temps');
+    }
+    // Annulation si on repasse sous 80 avant 120
+    if (sprint80120Active && v1 < 80) {
+      sprint80120Active = false; sprint80120StartTime = null;
+    }
+  }
+
+  function flash(id, msg, resetMsg) {
+    const el = document.getElementById(id);
+    el.innerHTML = '<span class="recording-dot"></span>' + msg;
+    setTimeout(() => { el.textContent = resetMsg; }, 2500);
+  }
+
+  function onGpsError(err) {
+    const msgs = { 1: 'Accès GPS refusé', 2: 'Position indisponible', 3: 'Timeout GPS' };
+    setGpsStatus('lost', null, msgs[err.code] || 'Erreur GPS');
+  }
+
+  // Perte de signal : si aucun tick GPS depuis 3s
+  function scheduleGpsLostCheck() {
+    clearTimeout(gpsLostTimer);
+    gpsLostTimer = setTimeout(() => {
+      setGpsStatus('lost');
+      // Vitesse gardée à la dernière valeur connue — pas de remise à zéro
+    }, 3000);
+  }
+
+  function setGpsStatus(status, accuracy, msg) {
+    const dot    = document.getElementById('gps-dot');
+    const label  = document.getElementById('gps-label');
+    const detail = document.getElementById('gps-detail');
+    dot.className = 'gps-dot ' + status;
+    if (status === 'searching') {
+      label.textContent  = 'Recherche GPS…';
+      detail.textContent = '';
+    } else if (status === 'good') {
+      label.textContent  = 'GPS actif';
+      detail.textContent = accuracy ? '±' + Math.round(accuracy) + ' m' : '';
+    } else if (status === 'lost') {
+      label.textContent  = msg || 'Signal GPS perdu';
+      detail.textContent = 'dernière valeur';
+    }
+    document.getElementById('spd').classList.toggle('gps-lost', status === 'lost');
+  }
+
+  // ── Reset ──
+  function resetAll() {
+    speed = 0; accel = 0;
+    prevSpeedMs = null; prevGpsTime = null;
+    maxSpeed = 0; maxAccel = 0;
+    best0100 = null; best80120 = null;
+    sprint0100Active = false; sprint0100StartTime = null;
+    sprint80120Active = false; sprint80120StartTime = null;
+    ['t0100','t80120'].forEach(id => { document.getElementById(id).textContent = '--.-'; });
+    ['s0100','s80120'].forEach(id => { document.getElementById(id).textContent = 'En attente'; });
+    ['b0100','b80120'].forEach(id => { document.getElementById(id).style.width = '0%'; });
+    updateUI();
+  }
+
+  // ── Wake Lock ──
+  let wakeLock = null;
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      }
+    } catch(e) {}
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && gpsWatchId !== null) requestWakeLock();
+  });
+
+  // ── Pocket lock ──
+  let lockHoldTimer = null, lockHoldStart = null;
+  const HOLD_MS = 2000;
+
+  function engagePocketLock() {
+    const overlay = document.getElementById('lock-overlay');
+    overlay.classList.add('visible');
+    document.getElementById('btn-lock').classList.add('engaged');
+    updateLockStats();
+    overlay.addEventListener('pointerdown', startUnlock);
+    overlay.addEventListener('pointerup',   cancelUnlock);
+    overlay.addEventListener('pointerleave',cancelUnlock);
+  }
+
+  function startUnlock() {
+    lockHoldStart = performance.now();
+    lockHoldTimer = setInterval(() => {
+      const ratio = Math.min((performance.now() - lockHoldStart) / HOLD_MS, 1);
+      document.getElementById('lock-progress').style.strokeDashoffset = 345 * (1 - ratio);
+      if (ratio >= 1) disengagePocketLock();
+    }, 30);
+  }
+
+  function cancelUnlock() {
+    clearInterval(lockHoldTimer); lockHoldTimer = null; lockHoldStart = null;
+    document.getElementById('lock-progress').style.strokeDashoffset = 345;
+  }
+
+  function disengagePocketLock() {
+    clearInterval(lockHoldTimer); lockHoldTimer = null;
+    const overlay = document.getElementById('lock-overlay');
+    overlay.classList.remove('visible');
+    overlay.removeEventListener('pointerdown', startUnlock);
+    overlay.removeEventListener('pointerup',   cancelUnlock);
+    overlay.removeEventListener('pointerleave',cancelUnlock);
+    document.getElementById('lock-progress').style.strokeDashoffset = 345;
+    document.getElementById('btn-lock').classList.remove('engaged');
+  }
+
+  function updateLockStats() {
+    document.getElementById('lock-vmax').textContent   = Math.round(maxSpeed);
+    document.getElementById('lock-t0100').textContent  = best0100  ? best0100.toFixed(2)  + 's' : '--';
+    document.getElementById('lock-t80120').textContent = best80120 ? best80120.toFixed(2) + 's' : '--';
+  }
+
+  // ── Rendu ──
+  function updateUI() {
+    const s = Math.round(speed);
+    const sEl = document.getElementById('spd');
+    sEl.textContent = String(s).padStart(3, '0');
+    sEl.style.color = s > 180 ? '#ff3333' : s > 100 ? '#ffaa00' : '#ffffff';
+
+    const aEl = document.getElementById('acc');
+    aEl.textContent = Math.abs(accel).toFixed(2);
+    aEl.style.color = accel < -0.3 ? '#ff5555' : '#ffaa00';
+
+    document.getElementById('vmax').textContent = Math.round(maxSpeed);
+    document.getElementById('amax').textContent = maxAccel.toFixed(2);
+
+    const bar = document.getElementById('speed-bar');
+    bar.style.width   = Math.min(speed / 260 * 100, 100) + '%';
+    bar.style.background = speed > 180 ? '#ff3333' : speed > 100 ? '#ffaa00' : '#00ff88';
+
+    if (best0100 !== null) {
+      document.getElementById('t0100').textContent = best0100.toFixed(2) + 's';
+      document.getElementById('b0100').style.width = (Math.min(1 - best0100 / 15, 1) * 100) + '%';
+    }
+    if (best80120 !== null) {
+      document.getElementById('t80120').textContent = best80120.toFixed(2) + 's';
+      document.getElementById('b80120').style.width = (Math.min(1 - best80120 / 10, 1) * 100) + '%';
+    }
+
+    if (document.getElementById('lock-overlay').classList.contains('visible')) updateLockStats();
+  }
+</script>
+</body>
+</html>
